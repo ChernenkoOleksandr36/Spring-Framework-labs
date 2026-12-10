@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Електронний каталог товарів</title>
+</head>
+<body>
+<h1>Електронний каталог товарів</h1>
+<p><a th:href="@{/admin}">Перейти в панель адміністратора</a></p>
+
+<!-- Хлібні крихти -->
+<nav>
+    <a th:href="@{/catalog}">Головна</a>
+    <span th:each="crumb : ${breadcrumbs}">
+        &rarr; <a th:href="@{/catalog(categoryId=${crumb.id})}" th:text="${crumb.name}"></a>
+    </span>
+</nav>
+<hr/>
+
+<h2 th:text="${currentCategory != null ? currentCategory.name : 'Кореневі категорії'}"></h2>
+
+<!-- Підкатегорії -->
+<div th:if="${!#lists.isEmpty(subcategories)}">
+    <h3>Категорії:</h3>
+    <ul>
+        <li th:each="cat : ${subcategories}">
+            <a th:href="@{/catalog(categoryId=${cat.id})}" th:text="${cat.name}"></a>
+        </li>
+    </ul>
+</div>
+
+<!-- Товари -->
+<div th:if="${!#lists.isEmpty(products)}">
+    <h3>Товари:</h3>
+    <table border="1" cellpadding="6">
+        <tr><th>Назва</th><th>Ціна</th></tr>
+        <tr th:each="p : ${products}">
+            <td th:text="${p.name}"></td>
+            <td th:text="${service.formatPrice(p.price)}"></td>
+        </tr>
+    </table>
+</div>
+
+<p th:if="${#lists.isEmpty(subcategories) and #lists.isEmpty(products)}">
+    У цій категорії поки немає підкатегорій або товарів.
+</p>
+</body>
+</html>
