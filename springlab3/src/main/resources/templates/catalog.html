@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="uk" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Електронний каталог товарів</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+
+<header>
+    <h1>Електронний каталог товарів</h1>
+    <a th:href="@{/admin}">Панель адміністратора &rarr;</a>
+</header>
+
+<!-- Хлібні крихти (цикл th:each) -->
+<nav class="breadcrumbs">
+    <a th:href="@{/catalog}">Головна</a>
+    <span th:each="crumb : ${breadcrumbs}">
+        &rarr; <a th:href="@{/catalog(categoryId=${crumb.id})}" th:text="${crumb.name}"></a>
+    </span>
+</nav>
+
+<div class="card">
+    <!-- Elvis-operator (?:) -->
+    <h2 th:text="${currentCategory?.name ?: 'Кореневі категорії'}"></h2>
+
+    <!-- Умовне форматування: th:unless -->
+    <div th:unless="${#lists.isEmpty(subcategories)}">
+        <h3>Категорії:</h3>
+        <ul>
+            <li th:each="cat : ${subcategories}">
+                <a th:href="@{/catalog(categoryId=${cat.id})}" th:text="${cat.name}"></a>
+            </li>
+        </ul>
+    </div>
+
+    <!-- Умовне форматування: th:if -->
+    <div th:if="${!#lists.isEmpty(products)}">
+        <h3>Товари:</h3>
+        <table>
+            <thead>
+            <tr>
+                <th>#</th>
+                <th>Назва</th>
+                <th>Ціна</th>
+                <th>Сегмент</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="p, stat : ${products}">
+                <td th:text="${stat.count}"></td>
+                <!-- th:text автоматично екранує HTML (захист від XSS) -->
+                <td th:text="${p.name}"></td>
+                <td th:text="${service.formatPrice(p.price)}"></td>
+                <!-- Елемент вибору: th:switch / th:case -->
+                <td th:switch="${service.getPriceTier(p.price)}">
+                    <span th:case="'BUDGET'" class="badge badge-budget">Бюджетний</span>
+                    <span th:case="'STANDARD'" class="badge badge-standard">Середній</span>
+                    <span th:case="'PREMIUM'" class="badge badge-premium">Преміум</span>
+                    <span th:case="*" class="badge">Інше</span>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p th:if="${#lists.isEmpty(subcategories) and #lists.isEmpty(products)}">
+        У цій категорії поки немає підкатегорій або товарів.
+    </p>
+</div>
+
+</body>
+</html>
