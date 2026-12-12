@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="uk" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>Адмін-панель каталогу</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+
+<header>
+    <h1>Панель адміністратора</h1>
+    <a th:href="@{/catalog}">&larr; Повернутися до каталогу (Гість)</a>
+</header>
+
+<div class="card">
+    <strong>Остання операція:</strong>
+    <span th:text="${lastTrace ?: 'Операцій ще не було'}"></span>
+</div>
+
+<div class="card">
+    <h2>Категорії</h2>
+    <form class="inline-form" th:action="@{/admin/categories/save}" method="post">
+        <input type="number" name="id" placeholder="ID (пусто = нова)" />
+        <input type="text" name="name" placeholder="Назва категорії" required />
+        <select name="parentId">
+            <option value="">-- Коренева категорія --</option>
+            <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.name}"></option>
+        </select>
+        <button type="submit">Зберегти категорію</button>
+    </form>
+
+    <table>
+        <thead>
+        <tr><th>ID</th><th>Назва</th><th>Parent ID</th><th>Дія</th></tr>
+        </thead>
+        <tbody>
+        <tr th:each="c : ${categories}">
+            <td th:text="${c.id}"></td>
+            <td th:text="${c.name}"></td>
+            <td th:text="${c.parentId ?: 'Коренева'}"></td>
+            <td>
+                <form th:action="@{/admin/categories/delete/{id}(id=${c.id})}" method="post">
+                    <button type="submit" class="btn-danger">Видалити</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <h2>Товари</h2>
+    <form class="inline-form" th:action="@{/admin/products/save}" method="post">
+        <input type="number" name="id" placeholder="ID (пусто = новий)" />
+        <input type="text" name="name" placeholder="Назва товару" required />
+        <input type="number" step="0.01" name="price" placeholder="Ціна" required />
+        <select name="categoryId" required>
+            <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.name}"></option>
+        </select>
+        <button type="submit">Зберегти товар</button>
+    </form>
+
+    <table>
+        <thead>
+        <tr><th>ID</th><th>Назва</th><th>Ціна</th><th>Сегмент</th><th>Category ID</th><th>Дія</th></tr>
+        </thead>
+        <tbody>
+        <tr th:each="p : ${products}">
+            <td th:text="${p.id}"></td>
+            <td th:text="${p.name}"></td>
+            <td th:text="${service.formatPrice(p.price)}"></td>
+            <td th:switch="${service.getPriceTier(p.price)}">
+                <span th:case="'BUDGET'" class="badge badge-budget">Бюджетний</span>
+                <span th:case="'STANDARD'" class="badge badge-standard">Середній</span>
+                <span th:case="'PREMIUM'" class="badge badge-premium">Преміум</span>
+            </td>
+            <td th:text="${p.categoryId}"></td>
+            <td>
+                <form th:action="@{/admin/products/delete/{id}(id=${p.id})}" method="post">
+                    <button type="submit" class="btn-danger">Видалити</button>
+                </form>
+            </td>
+        </tr>
+        </tbody>
+    </table>
+</div>
+
+</body>
+</html>

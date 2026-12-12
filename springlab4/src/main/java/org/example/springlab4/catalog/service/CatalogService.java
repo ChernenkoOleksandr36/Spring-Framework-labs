@@ -1,0 +1,246 @@
+package org.example.springlab4.catalog.service;
+
+import org.example.springlab4.catalog.config.OperationTrace;
+import org.example.springlab4.catalog.config.PriceFormatter;
+import org.example.springlab4.catalog.model.Category;
+import org.example.springlab4.catalog.model.Product;
+import org.example.springlab4.catalog.repository.CategoryRepository;
+import org.example.springlab4.catalog.repository.ProductRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.example.springlab4.catalog.dto.JsonPatchOperation;
+import org.example.springlab4.catalog.dto.PageResponse;
+import org.example.springlab4.catalog.exception.ResourceNotFoundException;
+
+import java.util.*;
+
+@Service
+public class CatalogService {
+
+    private final CategoryRepository categoryRepository;
+    private final ProductRepository productRepository;
+
+    // 1. Ін'єкція через СЕТЕP (singleton @Bean)
+    private PriceFormatter priceFormatter;
+
+    // 2. Ін'єкція напряму у ПОЛЕ (@Component)
+    @Autowired
+    private CatalogValidator validator;
+
+    // Провайдер для отримання нового екземпляра prototype-біна при кожній операції
+    @Autowired
+    private ObjectProvider<OperationTrace> traceProvider;
+
+    private String lastTrace = "Операцій ще не було";
+
+    // 3. Ін'єкція через КОНСТРУКТОР (@Repository)
+    @Autowired
+    public CatalogService(CategoryRepository categoryRepository,
+                          ProductRepository productRepository) {
+        this.categoryRepository = categoryRepository;
+        this.productRepository = productRepository;
+    }
+
+    @Autowired
+    public void setPriceFormatter(PriceFormatter priceFormatter) {
+        this.priceFormatter = priceFormatter;
+    }
+
+    private void recordAction(String action) {
+        // Щоразу створюється новий екземпляр OperationTrace (prototype)
+        OperationTrace trace = traceProvider.getObject();
+        this.lastTrace = trace.describe(action);
+    }
+
+    public String getLastTrace() {
+        return lastTrace;
+    }
+
+    public String formatPrice(double price) {
+        return priceFormatter.format(price);
+    }
+
+    // --- Сценарії Гостя ---
+
+    public List<Category> getAllCategories() {
+        return categoryRepository.findAll();
+    }
+
+    public List<Category> getSubcategories(Long parentId) {
+        return categoryRepository.findByParentId(parentId);
+    }
+
+    public Optional<Category> getCategoryById(Long id) {
+        return categoryRepository.findById(id);
+    }
+
+    public List<Product> getProductsByCategory(Long categoryId) {
+        return productRepository.findByCategoryId(categoryId);
+    }
+
+    public List<Product> getAllProducts() {
+        return productRepository.findAll();
+    }
+
+    /** Будує шлях ("хлібні крихти") від кореня до поточної категорії */
+    public List<Category> getBreadcrumbs(Long categoryId) {
+        LinkedList<Category> path = new LinkedList<>();
+        Long currentId = categoryId;
+        while (currentId != null) {
+            Optional<Category> cat = categoryRepository.findById(currentId);
+            if (cat.isEmpty()) break;
+            path.addFirst(cat.get());
+            currentId = cat.get().getParentId();
+        }
+        return path;
+    }
+
+    // --- Сценарії Адміністратора ---
+
+    public Category saveCategory(Category category) {
+        validator.validateName(category.getName());
+        boolean isNew = (category.getId() == null);
+        Category saved = categoryRepository.save(category);
+        recordAction((isNew ? "Створено" : "Оновлено") + " категорію: " + saved.getName());
+        return saved;
+    }
+
+    public void deleteCategoryCascade(Long id) {
+        // Рекурсивно видаляємо дочірні категорії та товари
+        for (Category child : categoryRepository.findByParentId(id)) {
+            deleteCategoryCascade(child.getId());
+        }
+        productRepository.deleteByCategoryId(id);
+        categoryRepository.deleteById(id);
+        recordAction("Видалено категорію ID=" + id);
+    }
+
+    public Product saveProduct(Product product) {
+        validator.validateName(product.getName());
+        validator.validatePrice(product.getPrice());
+        boolean isNew = (product.getId() == null);
+        Product saved = productRepository.save(product);
+        recordAction((isNew ? "Створено" : "Оновлено") + " товар: " + saved.getName());
+        return saved;
+    }
+
+    public void deleteProduct(Long id) {
+        productRepository.deleteById(id);
+        recordAction("Видалено товар ID=" + id);
+    }
+
+    public String getPriceTier(double price) {
+        if (price < 15000) {
+            return "BUDGET";
+        } else if (price < 27000) {
+            return "STANDARD";
+        } else {
+            return "PREMIUM";
+        }
+    }
+
+    // --- Методи для REST API ---
+
+    public Product getProductOrThrow(Long id) {
+        return productRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Товар з ID=" + id + " не знайдено"));
+    }
+
+    public Category getCategoryOrThrow(Long id) {
+        return categoryRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Категорію з ID=" + id + " не знайдено"));
+    }
+
+    /** Фільтрація та пагінація товарів */
+    public PageResponse<Product> findProductsFiltered(String name, Long categoryId,
+                                                      Double minPrice, Double maxPrice,
+                                                      int page, int size) {
+        if (page < 0 || size <= 0) {
+            throw new IllegalArgumentException("Параметр page має бути >= 0, а size > 0");
+        }
+
+        List<Product> filtered = productRepository.findAll().stream()
+                .filter(p -> name == null || name.isBlank()
+                        || p.getName().toLowerCase().contains(name.toLowerCase()))
+                .filter(p -> categoryId == null || Objects.equals(p.getCategoryId(), categoryId))
+                .filter(p -> minPrice == null || p.getPrice() >= minPrice)
+                .filter(p -> maxPrice == null || p.getPrice() <= maxPrice)
+                .toList();
+
+        int fromIndex = page * size;
+        List<Product> pageContent = fromIndex >= filtered.size()
+                ? List.of()
+                : filtered.subList(fromIndex, Math.min(fromIndex + size, filtered.size()));
+
+        return new PageResponse<>(pageContent, page, size, filtered.size());
+    }
+
+    /** Повне оновлення товару (PUT) */
+    public Product updateProduct(Long id, Product updated) {
+        getProductOrThrow(id);
+        if (updated.getCategoryId() != null) {
+            getCategoryOrThrow(updated.getCategoryId());
+        }
+        updated.setId(id);
+        return saveProduct(updated);
+    }
+
+    /** Часткове оновлення за RFC 7386 (JSON Merge Patch) */
+    public Product mergePatchProduct(Long id, Map<String, Object> patchFields) {
+        Product existing = getProductOrThrow(id);
+
+        if (patchFields.containsKey("name")) {
+            Object val = patchFields.get("name");
+            if (val == null) throw new IllegalArgumentException("Назва не може бути null");
+            existing.setName(val.toString());
+        }
+        if (patchFields.containsKey("price")) {
+            Object val = patchFields.get("price");
+            if (val == null) throw new IllegalArgumentException("Ціна не може бути null");
+            existing.setPrice(((Number) val).doubleValue());
+        }
+        if (patchFields.containsKey("categoryId")) {
+            Object val = patchFields.get("categoryId");
+            Long catId = val != null ? ((Number) val).longValue() : null;
+            if (catId != null) getCategoryOrThrow(catId);
+            existing.setCategoryId(catId);
+        }
+
+        return saveProduct(existing);
+    }
+
+    /** Часткове оновлення за RFC 6902 (JSON Patch) */
+    public Product jsonPatchProduct(Long id, List<JsonPatchOperation> operations) {
+        Product existing = getProductOrThrow(id);
+
+        for (JsonPatchOperation op : operations) {
+            if (op.getOp() == null || op.getPath() == null) {
+                throw new IllegalArgumentException("Поля 'op' та 'path' є обов'язковими");
+            }
+            switch (op.getOp().toLowerCase()) {
+                case "replace" -> {
+                    switch (op.getPath()) {
+                        case "/name" -> existing.setName(String.valueOf(op.getValue()));
+                        case "/price" -> existing.setPrice(((Number) op.getValue()).doubleValue());
+                        case "/categoryId" -> {
+                            Long catId = ((Number) op.getValue()).longValue();
+                            getCategoryOrThrow(catId);
+                            existing.setCategoryId(catId);
+                        }
+                        default -> throw new IllegalArgumentException("Невідомий шлях: " + op.getPath());
+                    }
+                }
+                case "remove" -> {
+                    if ("/categoryId".equals(op.getPath())) {
+                        existing.setCategoryId(null);
+                    } else {
+                        throw new IllegalArgumentException("Поле " + op.getPath() + " не можна видалити");
+                    }
+                }
+                default -> throw new IllegalArgumentException("Непідтримувана операція: " + op.getOp());
+            }
+        }
+        return saveProduct(existing);
+    }
+}
